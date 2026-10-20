@@ -17,9 +17,12 @@ import {
   scanLocalProxies,
   getCodexDesktopProxyStatus,
   setCodexDesktopProxyEnabled,
+  getCodexDesktopProxyDomains,
+  setCodexDesktopProxyDomains,
   type ProxyTestResult,
   type UpstreamProxyStatus,
   type DetectedProxy,
+  type DesktopProxyDomains,
 } from "@/lib/api/globalProxy";
 
 /**
@@ -59,8 +62,6 @@ export function useSetGlobalProxyEnabled() {
       queryClient.invalidateQueries({ queryKey: ["globalProxyEnabled"] });
       // 共享客户端更新后刷新实际出站状态。
       queryClient.invalidateQueries({ queryKey: ["upstreamProxyStatus"] });
-      // 桌面转发依赖出站开关，同步其就绪状态。
-      queryClient.invalidateQueries({ queryKey: ["codexDesktopProxyStatus"] });
     },
   });
 }
@@ -148,6 +149,37 @@ export function useScanProxies() {
 }
 
 export type { DetectedProxy };
+
+/** 查询域名和内置默认值，编辑期间由表单保留未保存内容。 */
+export function useCodexDesktopProxyDomains() {
+  return useQuery({
+    queryKey: ["codexDesktopProxyDomains"],
+    queryFn: getCodexDesktopProxyDomains,
+  });
+}
+
+/** 保存成功后刷新已保存内容，失败时由表单保留用户输入。 */
+export function useSetCodexDesktopProxyDomains() {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: setCodexDesktopProxyDomains,
+    onSuccess: (domains) => {
+      toast.success(t("settings.globalProxy.domainsSaved"));
+      // 先同步规范化结果，避免刷新期间旧缓存覆盖已保存的编辑框。
+      queryClient.setQueryData<DesktopProxyDomains>(
+        ["codexDesktopProxyDomains"],
+        (current) => (current ? { ...current, domains } : current),
+      );
+      // 刷新查询，使重新打开设置页和当前表单使用后端规范化结果。
+      queryClient.invalidateQueries({ queryKey: ["codexDesktopProxyDomains"] });
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      toast.error(t("settings.globalProxy.saveFailed", { error: message }));
+    },
+  });
+}
 
 /** 查询本地转发状态，设置页显示期间检测外部系统代理变更。 */
 export function useCodexDesktopProxyStatus() {

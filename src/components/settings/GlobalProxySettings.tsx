@@ -7,6 +7,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { HoverTip } from "@/components/ui/hover-tip";
@@ -23,6 +24,8 @@ import {
   useScanProxies,
   useCodexDesktopProxyStatus,
   useSetCodexDesktopProxyEnabled,
+  useCodexDesktopProxyDomains,
+  useSetCodexDesktopProxyDomains,
   type DetectedProxy,
 } from "@/hooks/useGlobalProxy";
 
@@ -100,6 +103,31 @@ export function GlobalProxySettings() {
   const scanMutation = useScanProxies();
   const desktopQuery = useCodexDesktopProxyStatus();
   const desktopMutation = useSetCodexDesktopProxyEnabled();
+  const domainsQuery = useCodexDesktopProxyDomains();
+  const domainsMutation = useSetCodexDesktopProxyDomains();
+  const [domainText, setDomainText] = useState("");
+  const [domainsDirty, setDomainsDirty] = useState(false);
+
+  useEffect(() => {
+    if (domainsQuery.data && !domainsDirty && !domainsMutation.isPending) {
+      // 后台刷新不得覆盖尚未保存的域名输入。
+      setDomainText(domainsQuery.data.domains.join("\n"));
+    }
+  }, [domainsQuery.data, domainsDirty, domainsMutation.isPending]);
+
+  const handleDomainsSave = async () => {
+    const lines = domainText.split(/\r?\n/);
+    const trimmed = lines.map((line) => line.trim());
+    const domains = trimmed.filter(Boolean);
+    try {
+      // 以后端校验及持久化成功作为保存依据，失败时保留输入。
+      const normalized = await domainsMutation.mutateAsync(domains);
+      setDomainText(normalized.join("\n"));
+      setDomainsDirty(false);
+    } catch {
+      // mutation 已显示后端错误，保持可继续编辑和保存。
+    }
+  };
 
   const [url, setUrl] = useState("");
   const [username, setUsername] = useState("");
@@ -246,7 +274,6 @@ export function GlobalProxySettings() {
             enabledMutation.isPending ||
             setMutation.isPending ||
             desktopMutation.isPending ||
-            Boolean(desktopQuery.data?.enabled) ||
             (!enabledQuery.data && (dirty || !savedUrl))
           }
           onCheckedChange={handleEnabledChange}
@@ -459,9 +486,7 @@ export function GlobalProxySettings() {
               desktopMutation.isPending ||
               setMutation.isPending ||
               enabledMutation.isPending ||
-              enabledQuery.isFetching ||
-              (!desktopQuery.data?.enabled &&
-                (dirty || !savedUrl || !enabledQuery.data))
+              (!desktopQuery.data?.enabled && (dirty || !savedUrl))
             }
             onCheckedChange={handleDesktopChange}
           />
@@ -469,6 +494,57 @@ export function GlobalProxySettings() {
         <p className="sr-only" role="status" aria-live="polite">
           {desktopStatusText}
         </p>
+        <div className="mt-3 space-y-2 border-t pt-3">
+          <label htmlFor="codex-proxy-domains" className="text-sm font-medium">
+            {t("settings.globalProxy.domainsLabel")}
+          </label>
+          <p id="codex-proxy-domains-hint" className="text-xs text-fg-2">
+            {t("settings.globalProxy.domainsHint")}
+          </p>
+          <Textarea
+            id="codex-proxy-domains"
+            aria-describedby="codex-proxy-domains-hint"
+            value={domainText}
+            rows={7}
+            className="font-mono text-sm"
+            disabled={!domainsQuery.data || domainsMutation.isPending}
+            onChange={(event) => {
+              setDomainText(event.target.value);
+              setDomainsDirty(true);
+            }}
+          />
+          {domainsQuery.isError && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("settings.globalProxy.desktopReadFailed")}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={!domainsQuery.data || domainsMutation.isPending}
+              onClick={() => {
+                if (domainsQuery.data) {
+                  // 恢复默认只填充编辑框，仍由保存按钮确认持久化。
+                  setDomainText(domainsQuery.data.defaults.join("\n"));
+                  setDomainsDirty(true);
+                }
+              }}
+            >
+              {t("settings.globalProxy.domainsReset")}
+            </Button>
+            <Button
+              disabled={
+                !domainsQuery.data || !domainsDirty || domainsMutation.isPending
+              }
+              onClick={handleDomainsSave}
+            >
+              {domainsMutation.isPending && (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              )}
+              {t("common.save")}
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* 扫描结果 */}

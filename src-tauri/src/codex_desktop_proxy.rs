@@ -1,4 +1,4 @@
-//! Codex 官方域名的本地 CONNECT 转发与系统 PAC 生命周期。
+//! Codex 官方域名及 Google 登录依赖的本地 CONNECT 转发与系统 PAC 生命周期。
 //! PAC 覆盖系统代理请求；固定 hosts 映射补充公共云 WebSocket 的原生连接。
 
 use crate::{
@@ -19,15 +19,74 @@ use toml_edit::{DocumentMut, Item, Table};
 pub(crate) const ENABLED_KEY: &str = "codex_desktop_proxy_enabled";
 const FEATURE: &str = "respect_system_proxy";
 const JOURNAL: &str = "codex-desktop-proxy-backup.json";
-const DOMAINS: &[&str] = &[
+pub(crate) const DOMAINS_KEY: &str = "codex_desktop_proxy_domains";
+pub(crate) const DEFAULT_DOMAINS: &[&str] = &[
     "openai.com",
     "chatgpt.com",
     "oaistatic.com",
     "oaiusercontent.com",
+    // Google 账号登录及页面静态资源；不扩大到整个 google.com。
+    "accounts.google.com",
+    "ssl.gstatic.com",
+    "www.gstatic.com",
 ];
 const HEAD_LIMIT: usize = 16384;
 // 每个方向 64 KiB，减少大正文转发时的读写次数；128 个隧道的转发缓冲区最多占用 16 MiB。
 const TUNNEL_BUFFER_SIZE: usize = 64 * 1024;
+
+/// 校验用户输入的 DNS 域名，返回可安全写入 PAC 的小写、去重列表。
+pub(crate) fn normalize_domains(values: Vec<String>) -> Result<Vec<String>, String> {
+    // 1. 限制列表规模，防止保存超大 PAC；空列表明确表示不匹配任何域名。
+    if values.len() > 256 {
+        return Err("最多支持 256 个域名 / At most 256 domains are allowed".into());
+    }
+    let mut domains = Vec::new();
+    for value in values {
+        let domain = value.trim().to_ascii_lowercase();
+        let labels: Vec<&str> = domain.split('.').collect();
+        // 2. 只接受 ASCII DNS 名称，拒绝 URL、端口、通配符、IP 和 PAC 脚本字符。
+        let valid = domain.len() <= 253
+            && labels.len() >= 2
+            && domain.parse::<std::net::IpAddr>().is_err()
+            && labels
+                .last()
+                .is_some_and(|label| label.bytes().any(|b| b.is_ascii_alphabetic()))
+            && labels.iter().all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            });
+        if !valid {
+            return Err(format!("域名格式无效 / Invalid domain: {value}"));
+        }
+        if !domains.contains(&domain) {
+            domains.push(domain);
+        }
+    }
+    Ok(domains)
+}
+
+/// 读取持久化白名单；未配置时沿用默认值，读取或解析失败时不放宽权限。
+pub(crate) fn read_domains(db: &Database) -> Result<Vec<String>, String> {
+    // 1. 从现有 settings 读取 JSON 数组，不创建或迁移表结构。
+    let saved = db
+        .get_setting(DOMAINS_KEY)
+        .map_err(|error| error.to_string())?;
+    let domains = match saved {
+        Some(value) => serde_json::from_str::<Vec<String>>(&value)
+            .map_err(|error| format!("无法读取域名列表 / Invalid domain settings: {error}"))?,
+        None => DEFAULT_DOMAINS
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect(),
+    };
+    // 2. 导入或外部修改的设置同样校验，避免绕过保存入口注入 PAC。
+    normalize_domains(domains)
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,9 +300,11 @@ pub(crate) fn validate_upstream(value: Option<&str>) -> Result<(), String> {
 }
 
 async fn activate(db: Arc<Database>, runtime: &mut Runtime) -> Result<(), String> {
-    // 1. 检查上游与已有系统代理；不替换 VPN 的手动代理或已有 PAC。
+    // 域名设置损坏时在修改系统配置前失败，避免发布无法读取的 PAC。
+    read_domains(&db)?;
+    // 1. 独立读取已保存的上游，不依赖全局出站开关；不替换已有系统代理或 PAC。
     let upstream = db
-        .get_effective_global_proxy_url()
+        .get_global_proxy_url()
         .map_err(|error| error.to_string())?;
     validate_upstream(upstream.as_deref())?;
     let previous = codex_system_proxy::read()?;
@@ -526,15 +587,23 @@ async fn connection(
         .map_err(|_| "Invalid local request")?;
     let method = request.method.unwrap_or("");
     let path = request.path.unwrap_or("");
+    // 按请求读取同一份已验证配置，使 PAC 和后续 CONNECT 使用最新保存的白名单。
+    let domains = read_domains(db)?;
     if method == "GET" && path == pac_path {
         // 白名单与 CONNECT 校验共享域名集；其他域名 DIRECT，不占远程带宽。
         let mut rules = Vec::new();
-        for domain in DOMAINS {
+        for domain in &domains {
             rules.push(format!(
                 "host === '{domain}' || dnsDomainIs(host, '.{domain}')"
             ));
         }
-        let body = format!("function FindProxyForURL(url, host) {{ host = host.toLowerCase(); if ((url.indexOf('https:') === 0 || url.indexOf('wss:') === 0) && ({})) return 'PROXY 127.0.0.1:{port}'; return 'DIRECT'; }}", rules.join(" || "));
+        // 清空列表时仍生成合法 PAC，所有普通浏览器请求均直连。
+        let condition = if rules.is_empty() {
+            "false".to_owned()
+        } else {
+            rules.join(" || ")
+        };
+        let body = format!("function FindProxyForURL(url, host) {{ host = host.toLowerCase(); if ((url.indexOf('https:') === 0 || url.indexOf('wss:') === 0) && ({})) return 'PROXY 127.0.0.1:{port}'; return 'DIRECT'; }}", condition);
         let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         stream
             .write_all(response.as_bytes())
@@ -546,7 +615,7 @@ async fn connection(
     let allowed = authority.as_ref().is_some_and(|value| {
         let host = value.host().to_ascii_lowercase();
         value.port_u16() == Some(443)
-            && DOMAINS
+            && domains
                 .iter()
                 .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
     });
@@ -602,9 +671,9 @@ async fn open_upstream(
 ) -> Result<crate::proxy::hyper_client::ProxyStream, String> {
     // 桌面入口以 CONNECT 建立结果单独统计，不与 HTTP 请求成功率混算。
     let mut attempt = crate::proxy::outbound_stats::OutboundAttempt::new(true);
-    // 1. 每次连接读取现有代理设置，不在 hosts 或参数中保存认证。
+    // 1. 每次连接读取已保存的上游，不受全局出站开关影响，不在 hosts 或参数中保存认证。
     let proxy = db
-        .get_effective_global_proxy_url()
+        .get_global_proxy_url()
         .map_err(|error| error.to_string())?;
     validate_upstream(proxy.as_deref())?;
     let proxy = proxy.ok_or("Missing upstream proxy")?;

@@ -163,7 +163,7 @@ impl Database {
         if !self.get_global_proxy_enabled()? {
             return Ok(None);
         }
-        // 启用时读取原地址，供共享客户端和桌面转发使用。
+        // 启用时供共享客户端使用；桌面转发独立读取已保存地址。
         self.get_global_proxy_url()
     }
 

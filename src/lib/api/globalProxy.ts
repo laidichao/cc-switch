@@ -125,6 +125,26 @@ export async function getUpstreamProxyStatus(): Promise<UpstreamProxyStatus> {
   return invoke<UpstreamProxyStatus>("get_upstream_proxy_status");
 }
 
+/** 可编辑域名配置及后端提供的默认列表。 */
+export interface DesktopProxyDomains {
+  domains: string[];
+  defaults: string[];
+}
+
+/** 获取已保存列表和默认值，避免在前端复制默认规则。 */
+export async function getCodexDesktopProxyDomains(): Promise<DesktopProxyDomains> {
+  // 由后端读取 settings 并校验域名。
+  return invoke<DesktopProxyDomains>("get_codex_desktop_proxy_domains");
+}
+
+/** 保存域名，返回后端规范化后的列表。 */
+export async function setCodexDesktopProxyDomains(
+  domains: string[],
+): Promise<string[]> {
+  // 与 PAC 和 CONNECT 共用的持久化设置入口。
+  return invoke<string[]>("set_codex_desktop_proxy_domains", { domains });
+}
+
 /**
  * 扫描本地代理
  *

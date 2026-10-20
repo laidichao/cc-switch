@@ -1,7 +1,8 @@
 # Codex desktop domain proxy (Windows)
 
 This optional feature uses CC Switch's saved HTTP/HTTPS upstream proxy for
-Codex sign-in and official HTTPS requests that respect the Windows system proxy.
+Codex sign-in and official HTTPS requests that respect the Windows system proxy,
+including OpenAI / ChatGPT browser pages and browser sign-in.
 It is disabled by default. It does not install a service, download a core, or
 launch Codex. Administrator permission is required only to add/remove the fixed
 Windows hosts mapping; the main CC Switch interface retains its normal privilege.
@@ -17,13 +18,61 @@ Windows hosts mapping; the main CC Switch interface retains its normal privilege
    The ready label confirms only the local listener, system PAC, and backend
    configuration key and fixed cloud hosts mapping.
 
-CC Switch publishes a PAC at a private loopback listener. HTTPS requests to
+CC Switch publishes a PAC at a private loopback listener. By default, HTTPS requests to
 `openai.com`, `chatgpt.com`, `oaistatic.com`, `oaiusercontent.com`, and their
 subdomains use this listener; other destinations use `DIRECT`. The listener only
-accepts CONNECT to these hosts on port 443. Existing local model routes are
+accepts CONNECT to configured hosts on port 443. Existing local model routes are
 unchanged. The configured upstream is contacted directly, with its existing TLS
 certificate validation and credentials. Target TLS is passed through unchanged.
 No target request bodies or account credentials are logged.
+
+## Browser sign-in with the same switch
+
+Keep using the existing **Use for Codex desktop sign-in** switch; no separate
+browser proxy setting is required in CC Switch. The global outbound proxy switch
+can remain off because this feature independently uses the saved upstream.
+
+After enabling, use a browser configured to follow the Windows system proxy and
+reopen the OpenAI or ChatGPT page. With the default list, the same PAC routes HTTPS requests to
+`auth.openai.com`, `auth0.openai.com`, `platform.openai.com`, `chatgpt.com`, and
+other subdomains of the four domains above through the existing CONNECT listener.
+If an existing connection still uses the previous route, restart the browser.
+Browser-specific proxy settings or extensions may override the system PAC.
+
+By default, Google sign-in also uses this listener for `accounts.google.com`,
+`ssl.gstatic.com`, `www.gstatic.com`, and their subdomains. These entries share
+the PAC and CONNECT allowlist and cover Google account pages and their static
+resources. See Google's [Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+and [hostname allowlist](https://support.google.com/a/answer/6334001) for the
+account and static-resource hostnames. Other Google destinations and other
+identity providers continue to use `DIRECT`; this switch does not proxy every
+destination involved in a third-party sign-in flow.
+Browser use shares the existing hosts permission and port-conflict requirements.
+Local readiness does not confirm a successful browser sign-in.
+
+## Editing the domain list
+
+Edit **Proxy domains** below the existing switch, with one domain per line,
+then click **Save**. Entries include their subdomains. Only ASCII DNS names are
+accepted (use Punycode for international names); URLs, wildcards, IP addresses,
+ports and paths are rejected. Up to 256 entries are supported. Whitespace is
+trimmed, blank lines are ignored, and duplicate names are removed after
+conversion to lowercase. **Restore defaults** fills the editor with the built-in
+OpenAI and Google list; click **Save** to apply it.
+
+The list is stored as a JSON array in the existing `settings` table of
+`~/.cc-switch/cc-switch.db`, under `codex_desktop_proxy_domains`. No schema
+migration or separate configuration file is needed. Missing settings use the
+built-in list; an explicitly saved empty array makes ordinary domains direct
+and rejects all ordinary CONNECT destinations. The fixed Codex cloud WebSocket
+hosts forwarding remains independent of this list.
+
+The listener reads the saved list for each PAC fetch and each new CONNECT,
+including when saved while the proxy is enabled. Invalid input leaves the saved
+list unchanged. A browser may cache its PAC or reuse existing connections;
+reopen pages or restart the browser to pick up added domains. Removing a domain
+immediately prevents new CONNECT tunnels to it, even if the browser has an old
+PAC; existing tunnels are not terminated by saving this list.
 
 ## Scope and coexistence
 

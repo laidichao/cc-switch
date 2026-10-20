@@ -40,16 +40,8 @@ pub async fn set_global_proxy_enabled(
     state: tauri::State<'_, AppState>,
     enabled: bool,
 ) -> Result<(), String> {
-    // 1. 与地址保存及桌面代理启停共用锁，避免依赖状态在检查后改变。
+    // 1. 与地址保存及桌面代理启停串行执行，只切换共享客户端的代理状态。
     let _gate = state.codex_desktop_proxy.gate.lock().await;
-    // 桌面入口开启时必须保留其上游，先要求关闭桌面入口。
-    let desktop_enabled = state
-        .db
-        .get_bool_flag(crate::codex_desktop_proxy::ENABLED_KEY)
-        .map_err(|error| error.to_string())?;
-    if !enabled && desktop_enabled {
-        return Err("请先关闭 Codex 桌面代理 / Disable the Codex desktop proxy first".into());
-    }
     // 读取已保存地址，启用前要求存在可用配置。
     let saved = state
         .db
@@ -164,7 +156,7 @@ pub async fn set_global_proxy_url(
             .db
             .set_global_proxy_url(previous.as_deref())
             .map_err(|failure| format!("{error}; restore failed: {failure}"))?;
-        // 确保 CCS 转发与桌面入口重新使用同一个上游。
+        // 恢复共享客户端原先的启用状态；桌面入口仍独立读取保存的上游。
         http_client::apply_proxy(previous.as_deref().filter(|_| previous_enabled))
             .map_err(|failure| format!("{error}; client restore failed: {failure}"))?;
         return Err(error);
@@ -197,6 +189,46 @@ pub async fn set_codex_desktop_proxy_enabled(
 ) -> Result<(), String> {
     // 生命周期负责串行化、配置所有权和失败回滚。
     state.codex_desktop_proxy.set_enabled(&state, enabled).await
+}
+
+/// 设置页编辑的当前域名和恢复默认所需的内置值。
+#[derive(Serialize)]
+pub struct DesktopProxyDomains {
+    pub domains: Vec<String>,
+    pub defaults: Vec<String>,
+}
+
+/// 获取域名配置；未保存过时返回内置默认值。
+#[tauri::command]
+pub fn get_codex_desktop_proxy_domains(
+    state: tauri::State<'_, AppState>,
+) -> Result<DesktopProxyDomains, String> {
+    // 读取已校验的持久化列表，与 PAC 和 CONNECT 的读取入口一致。
+    let domains = crate::codex_desktop_proxy::read_domains(&state.db)?;
+    let defaults = crate::codex_desktop_proxy::DEFAULT_DOMAINS
+        .iter()
+        .map(|value| (*value).to_owned())
+        .collect();
+    Ok(DesktopProxyDomains { domains, defaults })
+}
+
+/// 校验后将域名列表保存为 settings JSON，返回规范化后的已保存内容。
+#[tauri::command]
+pub async fn set_codex_desktop_proxy_domains(
+    state: tauri::State<'_, AppState>,
+    domains: Vec<String>,
+) -> Result<Vec<String>, String> {
+    // 1. 与启停和其他代理设置保存串行执行；无效输入不修改原配置。
+    let _gate = state.codex_desktop_proxy.gate.lock().await;
+    // 校验域名字符、数量和长度，同时统一大小写并去重。
+    let normalized = crate::codex_desktop_proxy::normalize_domains(domains)?;
+    let value = serde_json::to_string(&normalized).map_err(|error| error.to_string())?;
+    // 2. 复用现有设置存储；下一次 PAC 获取和新 CONNECT 直接读取此值。
+    state
+        .db
+        .set_setting(crate::codex_desktop_proxy::DOMAINS_KEY, &value)
+        .map_err(|error| error.to_string())?;
+    Ok(normalized)
 }
 
 /// 代理测试结果
