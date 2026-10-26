@@ -198,6 +198,17 @@ pub struct DesktopProxyDomains {
     pub defaults: Vec<String>,
 }
 
+/// 将 Chrome/Edge 的非 system ProxyMode 改为 system，并返回剩余冲突。
+#[tauri::command]
+pub async fn repair_browser_proxy_policy() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| -> Result<Vec<String>, String> {
+        crate::browser_proxy_policy::repair()?;
+        Ok(crate::browser_proxy_policy::conflicts())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// 获取域名配置；未保存过时返回内置默认值。
 #[tauri::command]
 pub fn get_codex_desktop_proxy_domains(

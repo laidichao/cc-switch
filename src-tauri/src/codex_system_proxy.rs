@@ -11,6 +11,81 @@ pub(crate) struct SystemProxy {
     pub bypass: Option<String>,
 }
 
+const PROXY_TYPE_DIRECT: u32 = 1;
+const PROXY_TYPE_AUTO_PROXY_URL: u32 = 4;
+
+impl SystemProxy {
+    /// 清除本功能拥有的 PAC 地址，同时保留外部代理写入的其他标志。
+    pub(crate) fn without_auto_proxy_url(&self) -> Self {
+        let flags = self.flags & !PROXY_TYPE_AUTO_PROXY_URL;
+        Self {
+            flags: if flags == 0 { PROXY_TYPE_DIRECT } else { flags },
+            pac_url: None,
+            server: self.server.clone(),
+            bypass: self.bypass.clone(),
+        }
+    }
+}
+
+/// 外部程序接管系统代理后，仅移除仍指向本功能的 PAC，避免留下失效地址。
+#[cfg(target_os = "windows")]
+pub(crate) fn clear_external_takeover(installed: &SystemProxy) -> Result<bool, String> {
+    let Some(installed_pac) = installed.pac_url.as_deref() else {
+        return Ok(false);
+    };
+    let current = read()?;
+    if current.flags == installed.flags || current.pac_url.as_deref() != Some(installed_pac) {
+        return Ok(false);
+    }
+    write(&current.without_auto_proxy_url())?;
+    Ok(true)
+}
+
+/// 恢复记录缺失时，仅清理形如本功能生成的环回 PAC，不触碰其他代理。
+#[cfg(target_os = "windows")]
+pub(crate) fn clear_orphaned_codex_pac() -> Result<bool, String> {
+    let current = read()?;
+    let Some(pac_url) = current.pac_url.as_deref() else {
+        return Ok(false);
+    };
+    if !is_codex_pac_url(pac_url) {
+        return Ok(false);
+    }
+    write(&current.without_auto_proxy_url())?;
+    Ok(true)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn clear_external_takeover(_: &SystemProxy) -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn clear_orphaned_codex_pac() -> Result<bool, String> {
+    Ok(false)
+}
+
+fn is_codex_pac_url(value: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(value) else {
+        return false;
+    };
+    if parsed.scheme() != "http"
+        || parsed.host_str() != Some("127.0.0.1")
+        || parsed.port().is_none()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return false;
+    }
+    let Some(name) = parsed.path().strip_prefix("/codex-") else {
+        return false;
+    };
+    let Some(id) = name.strip_suffix(".pac") else {
+        return false;
+    };
+    uuid::Uuid::parse_str(id).is_ok()
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) fn read() -> Result<SystemProxy, String> {
     use std::{mem::size_of, ptr};

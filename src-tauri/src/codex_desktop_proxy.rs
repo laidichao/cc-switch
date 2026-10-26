@@ -92,6 +92,7 @@ pub(crate) fn read_domains(db: &Database) -> Result<Vec<String>, String> {
 #[serde(rename_all = "camelCase")]
 pub struct DesktopProxyStatus {
     pub supported: bool,
+    pub browser_policy_conflicts: Vec<String>,
     pub enabled: bool,
     pub running: bool,
     pub system_proxy_applied: bool,
@@ -164,6 +165,7 @@ impl DesktopProxy {
         }
         Ok(DesktopProxyStatus {
             supported: cfg!(target_os = "windows"),
+            browser_policy_conflicts: crate::browser_proxy_policy::conflicts(),
             enabled,
             running,
             system_proxy_applied,
@@ -377,6 +379,7 @@ async fn activate(db: Arc<Database>, runtime: &mut Runtime) -> Result<(), String
         db,
         path,
         port,
+        installed.clone(),
         receiver,
     ));
     runtime.running = Some(Running {
@@ -423,7 +426,12 @@ pub(crate) fn restore() -> Result<(), String> {
     let journal = crate::config::get_app_config_dir().join(JOURNAL);
     let bytes = match std::fs::read(&journal) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if codex_system_proxy::clear_orphaned_codex_pac()? {
+                log::warn!("[CodexDesktopProxy] removed orphaned PAC");
+            }
+            return Ok(());
+        }
         Err(error) => return Err(error.to_string()),
     };
     let backup: Backup = serde_json::from_slice(&bytes)
@@ -433,9 +441,15 @@ pub(crate) fn restore() -> Result<(), String> {
         crate::codex_hosts::change(owner, false)?;
     }
     let current = codex_system_proxy::read()?;
-    if current.flags == backup.installed.flags && current.pac_url == backup.installed.pac_url {
-        // 仅撤销仍属于 CCS 的 PAC；VPN 后来写入的配置保持原样。
-        codex_system_proxy::write(&backup.previous)?;
+    if current.pac_url == backup.installed.pac_url {
+        if current.flags == backup.installed.flags {
+            // 完整所有权仍属于本功能时才恢复原配置。
+            codex_system_proxy::write(&backup.previous)?;
+        } else {
+            // 其他代理修改了 flags 但保留了本功能 PAC：仅撤销自己的 PAC。
+            codex_system_proxy::write(&current.without_auto_proxy_url())?;
+            log::warn!("[CodexDesktopProxy] external proxy takeover detected during restore");
+        }
     }
 
     // 2. 只恢复仍为本功能写入值的功能键，不覆盖其余 Codex 配置。
@@ -485,13 +499,29 @@ async fn serve(
     db: Arc<Database>,
     pac_path: String,
     port: u16,
+    installed: SystemProxy,
     mut stop: oneshot::Receiver<()>,
 ) {
     // PAC 与 CONNECT 共用独立回环监听，不改变已有模型路由端口。
     let mut connections = JoinSet::new();
+    let mut proxy_check = tokio::time::interval(Duration::from_secs(3));
+    proxy_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    proxy_check.tick().await;
     loop {
         tokio::select! {
             _ = &mut stop => break,
+            _ = proxy_check.tick() => {
+                // 外部代理接管后只撤销本功能的 PAC，保留 Clash 等程序的新设置。
+                match codex_system_proxy::clear_external_takeover(&installed) {
+                    Ok(true) => log::warn!(
+                        "[CodexDesktopProxy] external system proxy takeover detected; removed owned PAC"
+                    ),
+                    Ok(false) => {}
+                    Err(error) => log::warn!(
+                        "[CodexDesktopProxy] system proxy ownership check failed: {error}"
+                    ),
+                }
+            }
             Some(_) = connections.join_next() => {},
             accepted = cloud[0].accept(), if connections.len() < 128 => {
                 if let Ok((stream, _)) = accepted {

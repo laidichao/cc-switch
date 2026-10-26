@@ -17,6 +17,7 @@ import {
   scanLocalProxies,
   getCodexDesktopProxyStatus,
   setCodexDesktopProxyEnabled,
+  repairBrowserProxyPolicy,
   getCodexDesktopProxyDomains,
   setCodexDesktopProxyDomains,
   type ProxyTestResult,
@@ -187,6 +188,36 @@ export function useCodexDesktopProxyStatus() {
     queryKey: ["codexDesktopProxyStatus"],
     queryFn: getCodexDesktopProxyStatus,
     refetchInterval: 5000,
+  });
+}
+
+/** 修复 Chrome/Edge 代理策略后刷新状态，UAC 取消和组策略回写都会明确报错。 */
+export function useRepairBrowserProxyPolicy() {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+
+  return useMutation({
+    mutationFn: repairBrowserProxyPolicy,
+    onSuccess: (remaining) => {
+      if (remaining.length > 0) {
+        toast.error(
+          t("settings.globalProxy.browserPolicyRepairStillActive", {
+            browsers: remaining.join(", "),
+          }),
+        );
+        return;
+      }
+      toast.success(t("settings.globalProxy.browserPolicyRepairSuccess"));
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      toast.error(
+        t("settings.globalProxy.browserPolicyRepairFailed", { error: message }),
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["codexDesktopProxyStatus"] });
+    },
   });
 }
 

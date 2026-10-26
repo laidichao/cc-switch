@@ -1066,7 +1066,13 @@
       "pricingSave": "Fiyatlandırma Varsayılanlarını Kaydet",
       "pricingSaved": "Fiyatlandırma varsayılanları kaydedildi",
       "pricingSaveFailed": "Fiyatlandırma varsayılanları kaydedilemedi: {{error}}",
-      "pricingLoadFailed": "Fiyatlandırma varsayılanları yüklenemedi: {{error}}"
+      "pricingLoadFailed": "Fiyatlandırma varsayılanları yüklenemedi: {{error}}",
+      "browserPolicyConflict": "Tarayıcı ilkesi sistem proxy'sini geçersiz kılıyor",
+      "browserPolicyConflictHint": "{{browsers}} sistem dışında bir ProxyMode kullanıyor. Tarayıcı ilkesi onarılana kadar listelenen alan adları CC Switch üzerinden geçmez.",
+      "browserPolicyRepair": "Sistem proxy'sini izle",
+      "browserPolicyRepairSuccess": "Tarayıcı proxy ilkesi onarıldı. Tarayıcıyı tamamen kapatıp yeniden açın.",
+      "browserPolicyRepairFailed": "Tarayıcı proxy ilkesi onarılamadı: {{error}}",
+      "browserPolicyRepairStillActive": "Tarayıcı proxy ilkesi hâlâ yönetiliyor: {{browsers}}"
     },
     "saveFailedGeneric": "Kaydetme başarısız oldu, lütfen tekrar deneyin",
     "sections": {

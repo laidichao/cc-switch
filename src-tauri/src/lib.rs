@@ -4,6 +4,7 @@ mod agy_smoke_tests;
 mod app_config;
 mod app_store;
 mod auto_launch;
+mod browser_proxy_policy;
 mod claude_desktop_config;
 mod claude_mcp;
 mod claude_plugin;
@@ -402,6 +403,7 @@ fn raise_open_file_limit() {
 pub fn run() {
     // 固定 hosts 辅助操作先退出，提权分支不加载普通界面和用户配置。
     codex_hosts::helper_entry();
+    browser_proxy_policy::helper_entry();
     // 设置 panic hook，在应用崩溃时记录日志到 <app_config_dir>/crash.log（默认 ~/.cc-switch/crash.log）
     panic_hook::setup_panic_hook();
 
@@ -1907,6 +1909,7 @@ pub fn run() {
             commands::set_global_proxy_enabled,
             commands::get_codex_desktop_proxy_status,
             commands::set_codex_desktop_proxy_enabled,
+            commands::repair_browser_proxy_policy,
             commands::get_codex_desktop_proxy_domains,
             commands::set_codex_desktop_proxy_domains,
             commands::test_proxy_url,

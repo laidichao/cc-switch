@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { HelpTip } from "@/components/ui/help-tip";
+import { Notice } from "@/components/ui/notice";
 import { GlobalProxyLatencyChart } from "./GlobalProxyLatencyChart";
 import { Loader2, TestTube2, Search, Eye, EyeOff, X } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ import {
   useScanProxies,
   useCodexDesktopProxyStatus,
   useSetCodexDesktopProxyEnabled,
+  useRepairBrowserProxyPolicy,
   useCodexDesktopProxyDomains,
   useSetCodexDesktopProxyDomains,
   type DetectedProxy,
@@ -103,6 +105,9 @@ export function GlobalProxySettings() {
   const scanMutation = useScanProxies();
   const desktopQuery = useCodexDesktopProxyStatus();
   const desktopMutation = useSetCodexDesktopProxyEnabled();
+  const browserPolicyRepair = useRepairBrowserProxyPolicy();
+  const browserPolicyConflicts =
+    desktopQuery.data?.browserPolicyConflicts ?? [];
   const domainsQuery = useCodexDesktopProxyDomains();
   const domainsMutation = useSetCodexDesktopProxyDomains();
   const [domainText, setDomainText] = useState("");
@@ -491,6 +496,31 @@ export function GlobalProxySettings() {
             onCheckedChange={handleDesktopChange}
           />
         </div>
+        {browserPolicyConflicts.length > 0 && (
+          <Notice
+            tone="warning"
+            className="mt-3"
+            title={t("settings.globalProxy.browserPolicyConflict")}
+            actions={
+              <Button
+                type="button"
+                variant="neutral"
+                size="compact"
+                disabled={browserPolicyRepair.isPending}
+                onClick={() => browserPolicyRepair.mutate()}
+              >
+                {browserPolicyRepair.isPending && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                {t("settings.globalProxy.browserPolicyRepair")}
+              </Button>
+            }
+          >
+            {t("settings.globalProxy.browserPolicyConflictHint", {
+              browsers: browserPolicyConflicts.join(", "),
+            })}
+          </Notice>
+        )}
         <p className="sr-only" role="status" aria-live="polite">
           {desktopStatusText}
         </p>

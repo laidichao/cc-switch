@@ -42,6 +42,7 @@ export interface DetectedProxy {
 /** 本地服务和系统 PAC 状态，不表示官方登录已经通过验证。 */
 export interface CodexDesktopProxyStatus {
   supported: boolean;
+  browserPolicyConflicts: string[];
   enabled: boolean;
   running: boolean;
   systemProxyApplied: boolean;
@@ -53,6 +54,11 @@ export interface CodexDesktopProxyStatus {
 /** 查询桌面域名代理的实际运行状态。 */
 export async function getCodexDesktopProxyStatus(): Promise<CodexDesktopProxyStatus> {
   return invoke<CodexDesktopProxyStatus>("get_codex_desktop_proxy_status");
+}
+
+/** 将浏览器非 system ProxyMode 改为 system，返回剩余冲突。 */
+export async function repairBrowserProxyPolicy(): Promise<string[]> {
+  return invoke<string[]>("repair_browser_proxy_policy");
 }
 
 /** 修改桌面域名代理开关，由后端完成设置备份及恢复。 */
