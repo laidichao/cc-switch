@@ -2023,6 +2023,10 @@
     "subagentReasoningEffortDefault": "Varsayılan efor",
     "subagentModelHint": "Codex alt ajanlarının varsayılan olarak kullandığı model ve akıl yürütme çabası. Boş ana ajanyı takip eder; bir model tek başına kendi varsayılan eforunu kullanır. Birleştirme modunda yoksayılır; orada Birleştirme sekmesinin ayarlarındaki alt ajan modeli kullanılır.",
     "subagentModelNotInCatalog": "Bu model model listesinde yok: Codex bağlam penceresini alamıyor ve yönlendirme istekleri Chat / Anthropic'ye dönüştürdüğünde bunun yerini varsayılan model alıyor.",
+    "agentMaxThreadsLabel": "Alt ajan eşzamanlılık sınırı",
+    "agentMaxThreadsHint": "Bir Codex oturumunda aynı anda çalışabilecek alt ajan sayısı (ana ajan hariç). Bu, config.toml içindeki [agents] max_threads değerine yazılan Codex genelinde bir ayardır ve sağlayıcı değiştirildiğinde aynı kalır. Codex varsayılanı için boş bırakın: klasik alt ajan araçlarında 6, yenilerinde 3. Codex sınırsız seçeneği sunmaz, en az 1'dir; alt ajan sayısı arttıkça kota daha hızlı tükenir. Codex yeniden açıldığında geçerli olur.",
+    "agentMaxThreadsPlaceholder": "Codex varsayılanı için boş bırakın",
+    "agentMaxThreadsV2Override": "config.toml içindeki [features.multi_agent_v2] toplamı {{total}} olarak belirliyor (ana ajan dahil); yeni alt ajan araçları kullanıldığında bu geçerlidir.",
     "autoReviewModelLabel": "Otomatik inceleme modeli",
     "autoReviewModelHint": "Otomatik onay (Benim yerime onayla) açıkken bir işlemin devam edip edemeyeceğine karar veren Codex modeli. Onay istekleri konuşmayla aynı sağlayıcıya gönderilir; bu nedenle yalnızca bu kartın model listesindeki modeller seçilebilir. Birleştirme modunda bu ayar yok sayılır ve Birleştirme sekmesindeki Otomatik inceleme modeli kullanılır. Değişikliklerden sonra Codex'i yeniden başlatın.",
     "autoReviewModelCodexDefault": "Codex varsayılanı (codex-auto-review)",
@@ -2162,6 +2166,7 @@
     "universalDetail": "Claude Code, Codex, Gemini CLI ile eşitle edildi",
     "manageUniversal": "Mevcut evrensel sağlayıcıları yönetin ›",
     "loginWith": {
+      "deepseek": "DeepSeek hesabıyla giriş yap",
       "claude": "Claude hesabıyla oturum açın",
       "chatgpt": "ChatGPT hesabıyla oturum açın",
       "github": "GitHub hesabıyla oturum açın",
@@ -2753,7 +2758,7 @@
         "mcode": "MiniMax Code"
       }
     },
-    "userLevelPath": "Kullanıcı düzeyinde MCP yolu",
+    "userLevelPath": "Kullanıcı düzeyinde MCP yapılandırma yolu",
     "serverList": "Sunucular",
     "loading": "Yükleniyor...",
     "empty": "MCP sunucusu yok",
@@ -2776,12 +2781,12 @@
       "titlePlaceholder": "my-mcp-server",
       "name": "Görünen Ad",
       "namePlaceholder": "ör. mcp-server-time",
-      "enabledApps": "Uygulamaları Etkinleştir",
+      "enabledApps": "Uygulamalarda etkinleştir",
       "noAppsWarning": "En az bir uygulama seçilmelidir",
       "description": "Açıklama",
       "descriptionPlaceholder": "İsteğe bağlı açıklama",
       "tags": "Etiketler (virgülle ayrılmış)",
-      "tagsPlaceholder": "stdio, zaman, yardımcı program",
+      "tagsPlaceholder": "stdio, time, utility",
       "homepage": "Ana sayfa",
       "homepagePlaceholder": "https://example.com",
       "docs": "Dokümanlar",
@@ -2796,7 +2801,7 @@
       "useWizard": "Yapılandırma Sihirbazı",
       "syncOtherSide": "{{target}}'ye aynalama",
       "syncOtherSideHint": "Aynı ayarları {{target}}'ye uygulayın; aynı kimliğe sahip mevcut girişlerin üzerine yazılacaktır.",
-      "willOverwriteWarning": "{{target}}'deki mevcut yapılandırmanın üzerine yazacak"
+      "willOverwriteWarning": "{{target}} içindeki aynı adlı yapılandırmanın üzerine yazılacak"
     },
     "wizard": {
       "title": "MCP Yapılandırma Sihirbazı",
@@ -2815,7 +2820,7 @@
       "urlPlaceholder": "https://api.example.com/mcp",
       "urlRequired": "Lütfen URL'yi girin",
       "headers": "Başlıklar (isteğe bağlı)",
-      "headersPlaceholder": "Yetkilendirme: Taşıyıcı your_token_here\nİçerik Türü: application/json",
+      "headersPlaceholder": "Authorization: Bearer your_token_here\nContent-Type: application/json",
       "preview": "Yapılandırma Önizlemesi",
       "apply": "Yapılandırmayı Uygula"
     },
@@ -2825,7 +2830,7 @@
     "validateCommand": "Komutu Doğrula",
     "args": "Argümanlar",
     "argsPlaceholder": "örneğin, mcp-server-fetch --help",
-    "env": "Ortam (her satıra bir tane, ANAHTAR=DEĞER)",
+    "env": "Ortam değişkenleri (her satıra bir tane, KEY=VALUE)",
     "envPlaceholder": "FOO=bar\nHELLO=world",
     "reset": "Sıfırla",
     "msg": {
@@ -4552,9 +4557,18 @@
     }
   },
   "mcpPage": {
+    "checkConnectivity": "Bağlantıyı kontrol et",
+    "testConnection": "Bağlantıyı test et",
+    "connection": {
+      "unchecked": "Kontrol edilmedi",
+      "connected": "Bağlantı başarılı",
+      "disconnected": "Bağlantı başarısız",
+      "checking": "Bağlantı kontrol ediliyor",
+      "disabled": "Etkin değil"
+    },
     "noun": "MCP sunucuları",
-    "listSeparator": ",",
-    "helpTitle": "MCP nasıl eşitle edilir?",
+    "listSeparator": ", ",
+    "helpTitle": "MCP nasıl eşitlenir?",
     "help": "Bu liste gerçeğin kaynağıdır: işaretlediğiniz uygulamaların yapılandırma dosyalarına yazılır ve sağlayıcıları değiştirdiğinizde buradan yeniden yazılır. Claude Desktop ve OpenClaw desteklenmediğinden sütunları yoktur; Pi, 1.0 veya üzeri bir sürüme ihtiyaç duyar ve SSE'yi desteklemez.",
     "importFromApps": "Uygulamalardan içe aktar",
     "add": "MCP'yi ekleyin",
@@ -4576,7 +4590,7 @@
     "noMatch": "Hiçbir MCP sunucusunun adı, komutu veya URL'si “{{query}}” ile eşleşmiyor",
     "clearSearch": "Aramayı temizle",
     "listLabel": "MCP sunucuları",
-    "notEnabled": "Kapalı",
+    "notEnabled": "Etkin değil",
     "rowFail": "{{apps}}'ye yazma işlemi başarısız oldu",
     "rowRetryAria": "{{id}}'yi {{apps}}'ye tekrar yazın",
     "editAria": "{{id}}'yi düzenleyin",
@@ -4615,7 +4629,7 @@
       "ok": "Anladım"
     },
     "templateLabels": {
-      "sequential-thinking": "sequential-thinking"
+      "sequential-thinking": "Sıralı düşünme"
     },
     "drawer": {
       "addTitle": "MCP'yi ekleyin",
@@ -4623,10 +4637,10 @@
       "templates": "Bir şablondan başlayın",
       "paste": "Bir yapılandırma yapıştırın",
       "pastePlaceholder": "JSON veya TOML'yi yapıştırın; mcpServers, Codex ve OpenCode formatları tanınır",
-      "pasteOneOk": "Tanınmış {{format}}: {{name}}, aşağıdaki formu doldurun",
-      "pasteOneNoName": "Tanınmış {{format}}, aşağıdaki formu doldurdu; kendin bir isim ekle",
+      "pasteOneOk": "{{format}} olarak tanındı: {{name}}, aşağıdaki forma dolduruldu",
+      "pasteOneNoName": "{{format}} olarak tanındı ve aşağıdaki forma dolduruldu; adı kendiniz girin",
       "pasteManyOk": "Tanınan; aşağıdaki listeye bakın",
-      "pasteHelp": "Bunu tanıyamadım. Desteklenen: tek bir sunucu nesnesi, \"name\": {…}, {\"mcpServers\": {…}}, Codex'nin [mcp_servers.name] ve OpenCode'nin yerel/uzak formatı.",
+      "pasteHelp": "Biçim tanınamadı. Desteklenenler: tek bir sunucu nesnesi, \"name\": {…}, {\"mcpServers\": {…}}, Codex için [mcp_servers.name] ve OpenCode için local / remote biçimi.",
       "pasteFormats": {
         "mcpServers": "mcpServers biçimi",
         "opencode": "OpenCode biçimi",
@@ -4660,10 +4674,10 @@
         "urlRequired": "Sunucu URL'sini girin, ör. https://mcp.example.com/mcp",
         "urlScheme": "URL http:// veya https:// ile başlamalıdır"
       },
-      "connection": "Bağlantı",
-      "editMode": "Farklı düzenle",
+      "connection": "Bağlantı yapılandırması",
+      "editMode": "Düzenleme yöntemi",
       "tabForm": "Form",
-      "transport": "Taşıma",
+      "transport": "Bağlantı türü",
       "transportStdio": "Yerel komut (stdio)",
       "command": "Komut",
       "commandPlaceholder": "Sadece program, ör. npx veya uvx; argümanlar aşağıya doğru gidiyor",
@@ -4672,9 +4686,9 @@
       "removeArg": "Bağımsız değişkeni kaldır {{index}}",
       "addArg": "Bağımsız değişken ekle",
       "env": "Ortam değişkenleri",
-      "headers": "Başlıklar",
+      "headers": "İstek başlıkları",
       "addEnv": "Değişken ekle",
-      "addHeader": "Başlık ekle",
+      "addHeader": "İstek başlığı ekle",
       "kvKeyPlaceholder": "İsim",
       "kvValuePlaceholder": "Değer",
       "kvKeyAria": "{{label}} {{index}} adı",
@@ -4707,7 +4721,7 @@
       "displayNameHelp": "Yalnızca CC Switch’te gösterilir; uygulama yapılandırmalarına yazılmaz.",
       "description": "Açıklama",
       "tags": "Etiketler",
-      "tagsPlaceholder": "Virgülle ayrılmış, ör. dokümanlar, web",
+      "tagsPlaceholder": "Virgülle ayırın, ör. docs, web",
       "homepage": "Ana sayfa",
       "docs": "Dokümanlar",
       "sseAsHttpBody": "{{apps}} only supports stdio and HTTP (Streamable HTTP), so this URL will be used as an HTTP server; it won't connect if the server only speaks SSE. If the server also offers Streamable HTTP, switch to HTTP.",
@@ -4828,7 +4842,7 @@
       "sourceRepos": "Depolar · {{count}}",
       "reload": "Kod depolarını yeniden yükle",
       "listLabel": "Yükleyebileceğiniz beceriler",
-      "installed": "Yüklendi · {{count}} uygulamalar",
+      "installed": "Yüklendi",
       "installedAria": "{{name}}, {{count}} uygulamalarına yüklenir; Yüklendi altında görüntüleyin",
       "dirTaken": "Klasör adı {{name}} ({{source}}) tarafından kullanılıyor",
       "installing": "Kurulum",

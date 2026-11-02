@@ -1648,6 +1648,13 @@
     "openReleaseNotesFailed": "リリースノートを開けませんでした:"
   },
   "providerForm": {
+    "nativeConfig": {
+      "title": "設定ファイル {{path}}（このプロバイダーのみ）",
+      "hint": "このプロバイダーの部分をアプリ本来の形式で表示し、保存時にこのファイルへ書き込みます。デフォルトモデルなどのグローバル設定はここにはありません。ここに書いたコメントは保存されません。",
+      "invalid": "{{format}} の形式が正しくありません：{{error}}",
+      "scope": "ここには {{section}} ノードだけを書けます。プロバイダーキーは上の欄で変更してください。",
+      "schema": "型が正しくない項目があります。上のフォームと照らし合わせて確認してください。"
+    },
     "supplierName": "プロバイダー名",
     "supplierNameRequired": "プロバイダー名 *",
     "supplierNamePlaceholder": "例: Anthropic Official",
@@ -1866,6 +1873,11 @@
     "customUserAgentHelp": "プロバイダーへ転送するリクエストの User-Agent を置き換えます。",
     "localProxyRequestOverridesHelp": "形式変換後に上流へ送るリクエストに適用されます。",
     "apiFormatHelp": "プロバイダーがネイティブ対応するプロトコルを選びます。Anthropic Messages はそのまま転送して変換なし、他の三つはルーティングが Anthropic Messages に変換します。",
+    "reasoningEffort": "思考レベル",
+    "reasoningEffortHelp": "ルーティングが OpenAI 形式に変換するとき、クライアントで選んだ思考レベルを上流にどう送るかを決めます。自動：上流が対応するレベルで送ります。判別できない上流には最大 high まで送り、思考をオフにしたときは送りません。そのまま送信：クライアントで選んだレベルをそのまま送ります。上流が xhigh や max に対応していない場合はエラーになります。送信しない：上流がこのパラメータでエラーを返す場合に選びます。",
+    "reasoningEffortAuto": "自動（推奨）",
+    "reasoningEffortOff": "送信しない",
+    "reasoningEffortPassthrough": "そのまま送信",
     "directModeFormatInUse": "このカードは直結で使用中です。この形式で保存するとリクエストが失敗します。先にルーティングか集約に切り替えてください。",
     "directModeFormatSwitch": "この形式は直結モードでは使えません。ルーティングか集約に切り替えるとこのカードを使えます。"
   },
@@ -2070,6 +2082,10 @@
     "subagentReasoningEffortDefault": "デフォルト強度",
     "subagentModelHint": "Codex が起動するサブエージェントの既定モデルと推論強度です。空欄ならメインエージェントに従い、モデルだけ指定するとそのモデルの既定強度になります。集約モードでは無効で、集約タブの「集約設定」のサブエージェントモデルが使われます。",
     "subagentModelNotInCatalog": "このモデルはモデル一覧にありません。Codex はコンテキストウィンドウを取得できず、ルーティングで Chat / Anthropic 形式に変換する際はデフォルトモデルに置き換えられます。",
+    "agentMaxThreadsLabel": "サブエージェントの同時実行上限",
+    "agentMaxThreadsHint": "1 つの Codex セッションで同時に動かせるサブエージェントの数（メインエージェントを除く）です。Codex 全体の設定で、config.toml の [agents] max_threads に書き込まれ、プロバイダーを切り替えても変わりません。空欄なら Codex の既定値（従来のサブエージェントツールは 6、新しいツールは 3）を使います。無制限は指定できず、最小は 1 です。数を増やすほど使用量の消費も速くなります。Codex を開き直すと反映されます。",
+    "agentMaxThreadsPlaceholder": "空欄なら Codex の既定値",
+    "agentMaxThreadsV2Override": "config.toml の [features.multi_agent_v2] で合計 {{total}}（メインエージェントを含む）が指定されています。新しいサブエージェントツールではこちらが優先されます。",
     "autoReviewModelLabel": "自動承認モデル",
     "autoReviewModelHint": "Codex の自動承認（Approve for me）が有効なとき、操作を許可するかどうかの判断に使うモデルです。承認リクエストは会話と同じプロバイダーに送られるため、このカードのモデル一覧から選びます。集約モードでは無効で、集約タブの「集約設定」の自動承認モデルが使われます。変更後は Codex を再起動してください。",
     "autoReviewModelCodexDefault": "Codex の既定（codex-auto-review）",
@@ -2209,6 +2225,7 @@
     "universalDetail": "Claude Code・Codex・Gemini CLI に同期",
     "manageUniversal": "既存の統合プロバイダーを管理 ›",
     "loginWith": {
+      "deepseek": "DeepSeek アカウントでログイン",
       "kimi": "Kimi アカウントでログイン",
       "claude": "Claude アカウントでログイン",
       "chatgpt": "ChatGPT アカウントでログイン",
@@ -2800,7 +2817,7 @@
         "mcode": "MiniMax Code"
       }
     },
-    "userLevelPath": "ユーザーレベルの MCP パス",
+    "userLevelPath": "ユーザーレベルの MCP 設定パス",
     "serverList": "サーバー一覧",
     "loading": "読み込み中...",
     "empty": "MCP サーバーがありません",
@@ -2819,12 +2836,12 @@
       "fetch": "クイックテンプレート: mcp-fetch"
     },
     "form": {
-      "title": "MCP ID（ユニーク）",
+      "title": "MCP タイトル（一意）",
       "titlePlaceholder": "my-mcp-server",
       "name": "表示名",
       "namePlaceholder": "例: mcp-server-time",
       "enabledApps": "適用するアプリ",
-      "noAppsWarning": "少なくとも 1 つ選択してください",
+      "noAppsWarning": "アプリを少なくとも 1 つ選択してください",
       "description": "説明",
       "descriptionPlaceholder": "任意の説明",
       "tags": "タグ（カンマ区切り）",
@@ -2843,7 +2860,7 @@
       "useWizard": "設定ウィザード",
       "syncOtherSide": "{{target}} にも反映",
       "syncOtherSideHint": "{{target}} に同じ設定を書き込みます。既存の同一 ID は上書きされます。",
-      "willOverwriteWarning": "{{target}} の既存設定を上書きします"
+      "willOverwriteWarning": "{{target}} の同名の設定を上書きします"
     },
     "wizard": {
       "title": "MCP 設定ウィザード",
@@ -2889,6 +2906,9 @@
       "tomlInvalid": "TOML 形式が無効です",
       "commandRequired": "コマンドを入力してください",
       "singleServerObjectRequired": "単一の MCP サーバーオブジェクトを貼り付けてください（トップレベルの mcpServers は不要）",
+      "piSseUnsupported": "Pi は SSE 接続の MCP サーバーに対応していません。HTTP（streamable HTTP）を使用してください",
+      "piInvalidName": "Pi の MCP サーバー名に使えるのは英数字、_、- のみです：{{id}}",
+      "piNameConflict": "Pi は - と _ だけが異なるサーバー名を同一とみなします：{{id}} は既存の {{other}} と競合しています",
       "saveFailed": "保存に失敗しました",
       "deleteFailed": "削除に失敗しました"
     },
@@ -4599,6 +4619,15 @@
     }
   },
   "mcpPage": {
+    "checkConnectivity": "接続を確認",
+    "testConnection": "接続をテスト",
+    "connection": {
+      "unchecked": "未確認",
+      "connected": "接続成功",
+      "disconnected": "接続失敗",
+      "checking": "接続を確認中",
+      "disabled": "無効"
+    },
     "noun": "MCP",
     "listSeparator": "、",
     "helpTitle": "MCP の同期のしくみ",
@@ -4662,7 +4691,7 @@
       "ok": "OK"
     },
     "templateLabels": {
-      "sequential-thinking": "sequential-thinking"
+      "sequential-thinking": "逐次思考"
     },
     "drawer": {
       "addTitle": "MCP を追加",
@@ -4875,7 +4904,7 @@
       "sourceRepos": "リポジトリ · {{count}}",
       "reload": "リポジトリを読み直す",
       "listLabel": "インストールできる Skill",
-      "installed": "インストール済み · {{count}} アプリ",
+      "installed": "インストール済み",
       "installedAria": "{{name}} は {{count}} アプリにインストール済み。「インストール済み」で表示",
       "dirTaken": "フォルダー名は {{name}}（{{source}}）が使用中",
       "installing": "インストール中",
@@ -4994,7 +5023,11 @@
       "open": "認可ページを開く",
       "note": "ブラウザで認可ページを開きました。完了するとここが自動で更新されます。{{service}} の利用規約にご注意ください。",
       "browserNote": "ブラウザで {{service}} のログインページを開きました。ログインしてアクセスを許可すると、ここが自動で更新されます。",
-      "reopen": "ログインページを再度開く"
+      "reopen": "ログインページを再度開く",
+      "copyLink": "ログインリンクをコピー",
+      "linkCopied": "ログインリンクをコピーしました。",
+      "linkNote": "ログインリンクをコピーしました。使いたいブラウザで開き、ログインしてアクセスを許可すると、ここが自動で更新されます。",
+      "linkCodeNote": "ログインリンクをコピーしました。使いたいブラウザで開いてコードを入力すると、ここが自動で更新されます。{{service}} の利用規約にご注意ください。"
     },
     "toast": {
       "added": "{{service}} アカウントを追加しました。",
@@ -5032,6 +5065,10 @@
       "empty": "Claude アカウントはまだありません。複数のサブスクリプションアカウントを切り替えるときはここでログインします。",
       "removeNote": "CC Switch がこのアカウント用に保存したログインだけを削除します。他の場所でログアウトされることはなく、Claude Code の現在のログイン（~/.claude）も変わりません。このアカウントを使うカードは Claude Code の現在のログインに切り替わります。",
       "wslUnsupported": "Claude の設定フォルダーが WSL にあるため、Claude アカウントの追加と切り替えにはまだ対応していません。"
+    },
+    "openBrowser": {
+      "title": "ログイン時にブラウザを自動で開く",
+      "description": "オフにするとログインリンクをコピーするだけになり、使うブラウザを自分で選べます。アカウントごとに独立したブラウザ環境を使う場合に便利です。"
     }
   },
   "kimi": {
@@ -5066,6 +5103,8 @@
     },
     "modelSelectionHint": "プロバイダーカードの切り替えボタンで既定のプロバイダーを選択します。別のモデルを選ぶには、Kimi Code で /model を使用してください。",
     "contextSize": "コンテキスト長",
+    "configTomlScope": "ここには [providers.{{key}}] とそれに属する [models.*] テーブルだけを書けます。プロバイダーキーは上の欄で変更してください。",
+    "configTomlSchema": "設定が不完全です：プロバイダーの type と、各モデルの model・max_context_size（正の整数）を確認してください。",
     "deleteSessionHint": "インデックスと履歴を同期するため、Kimi Code 内でセッションを削除してください。",
     "empty": {
       "title": "Kimi Code プロバイダーを追加",
