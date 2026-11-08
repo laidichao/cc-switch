@@ -2,6 +2,7 @@
 //!
 //! 提供获取、设置和测试全局代理的 Tauri 命令。
 
+use super::run_db_task;
 use crate::proxy::http_client;
 use crate::store::AppState;
 use serde::Serialize;
@@ -12,8 +13,13 @@ use std::time::{Duration, Instant};
 ///
 /// 返回保存的代理 URL，关闭开关时仍返回配置；null 表示未配置。
 #[tauri::command]
-pub fn get_global_proxy_url(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
-    let result = state.db.get_global_proxy_url().map_err(|e| e.to_string())?;
+pub async fn get_global_proxy_url(
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let result = run_db_task(&state, |state| {
+        state.db.get_global_proxy_url().map_err(|e| e.to_string())
+    })
+    .await?;
     log::debug!(
         "[GlobalProxy] [GP-010] Read from database: {}",
         result
@@ -114,10 +120,13 @@ pub async fn set_global_proxy_url(
     };
 
     // 桌面入口首版依赖 CONNECT；普通出站设置仍支持原有 SOCKS 协议。
-    let desktop_enabled = state
-        .db
-        .get_bool_flag(crate::codex_desktop_proxy::ENABLED_KEY)
-        .map_err(|error| error.to_string())?;
+    let desktop_enabled = run_db_task(&state, |state| {
+        state
+            .db
+            .get_bool_flag(crate::codex_desktop_proxy::ENABLED_KEY)
+            .map_err(|error| error.to_string())
+    })
+    .await?;
     if desktop_enabled {
         crate::codex_desktop_proxy::validate_upstream(url_opt)?;
     }
@@ -126,36 +135,48 @@ pub async fn set_global_proxy_url(
     http_client::validate_proxy(url_opt)?;
 
     // 2. 验证成功后保存到数据库
-    // 留存旧值，仅在运行态更新失败时恢复数据库，避免新配置与客户端不一致。
-    let previous = state
-        .db
-        .get_global_proxy_url()
-        .map_err(|error| error.to_string())?;
-    // 读取原开关，关闭时保存地址不启用显式出站代理。
-    let previous_enabled = state
-        .db
-        .get_global_proxy_enabled()
-        .map_err(|error| error.to_string())?;
-    // 首次保存且没有显式关闭记录时沿用原有自动启用行为。
-    let enabled_flag = state
-        .db
-        .get_setting("global_proxy_enabled")
-        .map_err(|error| error.to_string())?;
-    let effective_url =
-        url_opt.filter(|_| matches!(enabled_flag.as_deref(), None | Some("true") | Some("1")));
-    // 写入新地址，但保留独立开关。
-    state
-        .db
-        .set_global_proxy_url(url_opt)
-        .map_err(|e| e.to_string())?;
-
-    // 3. DB 写入成功后再应用到运行态
-    if let Err(error) = http_client::apply_proxy(effective_url) {
-        // 回滚数据库；共享客户端可能已完成部分更新，因此也恢复原客户端配置。
+    let stored = url_opt.map(str::to_owned);
+    let (previous, previous_enabled, effective_url) = run_db_task(&state, move |state| {
+        // 留存旧值，仅在运行态更新失败时恢复数据库，避免新配置与客户端不一致。
+        let previous = state
+            .db
+            .get_global_proxy_url()
+            .map_err(|error| error.to_string())?;
+        // 读取原开关，关闭时保存地址不启用显式出站代理。
+        let previous_enabled = state
+            .db
+            .get_global_proxy_enabled()
+            .map_err(|error| error.to_string())?;
+        // 首次保存且没有显式关闭记录时沿用原有自动启用行为。
+        let enabled_flag = state
+            .db
+            .get_setting("global_proxy_enabled")
+            .map_err(|error| error.to_string())?;
+        let effective_url = stored
+            .as_ref()
+            .filter(|_| matches!(enabled_flag.as_deref(), None | Some("true") | Some("1")))
+            .cloned();
+        // 写入新地址，但保留独立开关。
         state
             .db
-            .set_global_proxy_url(previous.as_deref())
-            .map_err(|failure| format!("{error}; restore failed: {failure}"))?;
+            .set_global_proxy_url(stored.as_deref())
+            .map_err(|error| error.to_string())?;
+        Ok((previous, previous_enabled, effective_url))
+    })
+    .await?;
+
+    // 3. DB 写入成功后再应用到运行态
+    if let Err(error) = http_client::apply_proxy(effective_url.as_deref()) {
+        // 回滚数据库；共享客户端可能已完成部分更新，因此也恢复原客户端配置。
+        let restore_url = previous.clone();
+        run_db_task(&state, move |state| {
+            state
+                .db
+                .set_global_proxy_url(restore_url.as_deref())
+                .map_err(|failure| failure.to_string())
+        })
+        .await
+        .map_err(|failure| format!("{error}; restore failed: {failure}"))?;
         // 恢复共享客户端原先的启用状态；桌面入口仍独立读取保存的上游。
         http_client::apply_proxy(previous.as_deref().filter(|_| previous_enabled))
             .map_err(|failure| format!("{error}; client restore failed: {failure}"))?;
@@ -165,6 +186,7 @@ pub async fn set_global_proxy_url(
     log::info!(
         "[GlobalProxy] [GP-009] Configuration updated: {}",
         effective_url
+            .as_deref()
             .map(http_client::mask_url)
             .unwrap_or_else(|| "direct connection".to_string())
     );
