@@ -15,6 +15,7 @@ mod codex_hosts;
 mod codex_rollout_file;
 mod codex_state_db;
 mod codex_system_proxy;
+mod codex_package_proxy;
 mod commands;
 mod config;
 mod database;

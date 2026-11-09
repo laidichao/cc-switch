@@ -118,6 +118,24 @@ PAC writes and cleanup synchronize the WinINET settings and WinHTTP's
 published as an active WinHTTP PAC. Recovery also removes owned PAC addresses
 when only one of these views still contains them, preserving external proxies.
 
+Microsoft Store Codex can have an isolated current-user registry view. On
+Windows, CC Switch also uses the built-in `Invoke-CommandInDesktopPackage`
+interface to run a short-lived PowerShell helper in `OpenAI.Codex` and synchronize
+that view. It does not start or restart Codex, install a service, or modify the
+Codex installation. No helper is needed if this package is not installed.
+Only the local PAC URL is passed; upstream credentials are never passed to the
+helper. Existing manual proxies and foreign PACs in the package are preserved.
+
+Package synchronization runs immediately on PAC writes and cleanup, and at most
+once every 30 seconds while the system configuration is unchanged. Status reads
+reuse the latest result instead of launching processes. A mismatch in the
+package prevents the local-ready state from being reported as complete.
+The helper runs under the existing lifecycle lock, has a bounded timeout, and
+cleans up its temporary script and result files. Windows PowerShell and the Appx
+module must be available; synchronization failures are reported instead of
+silently declaring the proxy ready. Applications can retain proxy or feature
+flag caches; an already-open Codex window may still need a user-initiated reload.
+
 Disabling or normally quitting requests administrator permission to remove the
 owned hosts block, then restores settings only if their current values
 still belong to this feature, then stops the listener and its tunnels. Provider

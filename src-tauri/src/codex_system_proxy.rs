@@ -75,7 +75,8 @@ pub(crate) fn applied(installed: &SystemProxy) -> Result<bool, String> {
     let current = read()?;
     Ok(current.flags == installed.flags
         && current.pac_url == installed.pac_url
-        && read_registry()?.matches(installed))
+        && read_registry()?.matches(installed)
+        && crate::codex_package_proxy::applied(installed.active_pac_url()))
 }
 
 /// 启用前同时检查 WinINET 与 WinHTTP，不能覆盖只写入注册表的外部代理。
@@ -99,12 +100,15 @@ pub(crate) fn reconcile(installed: &SystemProxy) -> Result<(), String> {
         if clear_owned_pac(&current, &registry)? {
             log::warn!("[CodexDesktopProxy] external proxy active; removed owned PAC");
         }
+        crate::codex_package_proxy::sync(None, false)?;
     } else if current.flags != installed.flags
         || current.pac_url != installed.pac_url
         || !registry.matches(installed)
     {
         write(installed)?;
         log::info!("[CodexDesktopProxy] synchronized system PAC with current listener");
+    } else {
+        crate::codex_package_proxy::sync(installed.active_pac_url(), false)?;
     }
     Ok(())
 }
@@ -121,6 +125,7 @@ pub(crate) fn restore(installed: &SystemProxy, previous: &SystemProxy) -> Result
         return write(previous);
     }
     clear_owned_pac(&current, &registry)?;
+    crate::codex_package_proxy::sync(None, true)?;
     Ok(())
 }
 
@@ -128,7 +133,9 @@ pub(crate) fn restore(installed: &SystemProxy, previous: &SystemProxy) -> Result
 #[cfg(target_os = "windows")]
 pub(crate) fn clear_orphaned_codex_pac() -> Result<bool, String> {
     let current = read()?;
-    clear_owned_pac(&current, &read_registry()?)
+    let changed = clear_owned_pac(&current, &read_registry()?)?;
+    crate::codex_package_proxy::sync(None, true)?;
+    Ok(changed)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -249,7 +256,8 @@ pub(crate) fn write(settings: &SystemProxy) -> Result<(), String> {
     // 两处都写完再广播刷新，避免新请求读到旧的 AutoConfigURL。
     write_native(settings)?;
     write_registry(settings)?;
-    notify_change()
+    notify_change()?;
+    crate::codex_package_proxy::sync(settings.active_pac_url(), true)
 }
 
 #[cfg(target_os = "windows")]
