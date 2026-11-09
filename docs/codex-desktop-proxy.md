@@ -89,7 +89,11 @@ PAC; existing tunnels are not terminated by saving this list.
   domains are not automatically covered.
 - Existing active manual system proxies or PACs cause activation to fail. VPN
   software that changes these settings later takes precedence; CC Switch reports
-  the mismatch instead of overwriting the VPN settings. VPN routes are not edited.
+  the mismatch instead of overwriting the VPN settings. While this feature stays
+  enabled, it checks both the WinINET connection settings and the current-user
+  proxy fields read by WinHTTP every three seconds. After the external proxy is
+  disabled and both views are free of external proxies, CC Switch restores its
+  current PAC automatically. VPN routes are not edited.
 - While enabled, Windows automatic proxy discovery is temporarily disabled and
   nonmatching domains are direct. The previous flags/PAC are backed up.
 - SOCKS remains available for ordinary CC Switch upstream requests. This first
@@ -109,6 +113,10 @@ PAC; existing tunnels are not terminated by saving this list.
 Before changing settings, CC Switch writes a recovery record containing the
 original system proxy options, original Codex feature key and hosts ownership UUID. It does
 not back up tokens, provider credentials, or the whole Codex configuration.
+PAC writes and cleanup synchronize the WinINET settings and WinHTTP's
+`AutoConfigURL` / `ProxyEnable` fields. An inactive cached WinINET PAC is not
+published as an active WinHTTP PAC. Recovery also removes owned PAC addresses
+when only one of these views still contains them, preserving external proxies.
 
 Disabling or normally quitting requests administrator permission to remove the
 owned hosts block, then restores settings only if their current values

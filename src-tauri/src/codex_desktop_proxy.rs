@@ -131,7 +131,7 @@ struct Runtime {
 /// 开关、启动恢复、退出和上游配置保存共享 gate，防止多次启停互相覆盖。
 #[derive(Default)]
 pub(crate) struct DesktopProxy {
-    pub gate: Mutex<()>,
+    pub gate: Arc<Mutex<()>>,
     runtime: Mutex<Runtime>,
 }
 
@@ -152,9 +152,7 @@ impl DesktopProxy {
         if let Some(service) = &runtime.running {
             running = !service.task.is_finished();
             // 外部 VPN 修改后只显示配置失效，不自动覆盖其新设置。
-            let current = codex_system_proxy::read()?;
-            system_proxy_applied = current.flags == service.installed.flags
-                && current.pac_url == service.installed.pac_url;
+            system_proxy_applied = codex_system_proxy::applied(&service.installed)?;
             // 映射失效时不把 PAC 局部就绪显示为完整转发就绪。
             websocket_forwarding_applied = crate::codex_hosts::applied(&service.hosts_owner)?;
             // 检查功能键仍存在，避免用户或供应商编辑后继续显示配置就绪。
@@ -201,7 +199,7 @@ impl DesktopProxy {
                 .get_bool_flag(ENABLED_KEY)
                 .map_err(|error| error.to_string())?;
             if enabled {
-                activate(state.db.clone(), &mut runtime).await?;
+                activate(state.db.clone(), &mut runtime, self.gate.clone()).await?;
             }
             Ok(())
         }
@@ -222,7 +220,7 @@ impl DesktopProxy {
             if enabled && runtime.running.is_none() {
                 // 恢复未完成的启动或上次异常退出，再安装当前配置。
                 restore()?;
-                activate(state.db.clone(), &mut runtime).await?;
+                activate(state.db.clone(), &mut runtime, self.gate.clone()).await?;
             } else if !enabled {
                 // 系统设置恢复失败时保留服务与备份，不留下指向死端口的 PAC。
                 restore()?;
@@ -301,7 +299,11 @@ pub(crate) fn validate_upstream(value: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-async fn activate(db: Arc<Database>, runtime: &mut Runtime) -> Result<(), String> {
+async fn activate(
+    db: Arc<Database>,
+    runtime: &mut Runtime,
+    gate: Arc<Mutex<()>>,
+) -> Result<(), String> {
     // 域名设置损坏时在修改系统配置前失败，避免发布无法读取的 PAC。
     read_domains(&db)?;
     // 1. 独立读取已保存的上游，不依赖全局出站开关；不替换已有系统代理或 PAC。
@@ -310,7 +312,7 @@ async fn activate(db: Arc<Database>, runtime: &mut Runtime) -> Result<(), String
         .map_err(|error| error.to_string())?;
     validate_upstream(upstream.as_deref())?;
     let previous = codex_system_proxy::read()?;
-    if previous.flags & (2 | 4) != 0 {
+    if codex_system_proxy::has_active_proxy()? {
         return Err("已有系统代理/PAC 正在使用，请先关闭后再启用 / An existing system proxy or PAC is active".into());
     }
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -380,6 +382,7 @@ async fn activate(db: Arc<Database>, runtime: &mut Runtime) -> Result<(), String
         path,
         port,
         installed.clone(),
+        gate,
         receiver,
     ));
     runtime.running = Some(Running {
@@ -392,8 +395,7 @@ async fn activate(db: Arc<Database>, runtime: &mut Runtime) -> Result<(), String
         crate::config::write_text_file_private(&config_path, &doc.to_string())
             .map_err(|error| error.to_string())?;
         codex_system_proxy::write(&installed)?;
-        let current = codex_system_proxy::read()?;
-        if current.flags != installed.flags || current.pac_url != installed.pac_url {
+        if !codex_system_proxy::applied(&installed)? {
             return Err("系统 PAC 未生效 / System PAC was not applied".into());
         }
         // 最后通过固定辅助操作写 hosts；拒绝权限将恢复先前 PAC 和功能键。
@@ -440,17 +442,7 @@ pub(crate) fn restore() -> Result<(), String> {
         // 先移除固定映射，再恢复 PAC；权限拒绝时保留监听和恢复记录。
         crate::codex_hosts::change(owner, false)?;
     }
-    let current = codex_system_proxy::read()?;
-    if current.pac_url == backup.installed.pac_url {
-        if current.flags == backup.installed.flags {
-            // 完整所有权仍属于本功能时才恢复原配置。
-            codex_system_proxy::write(&backup.previous)?;
-        } else {
-            // 其他代理修改了 flags 但保留了本功能 PAC：仅撤销自己的 PAC。
-            codex_system_proxy::write(&current.without_auto_proxy_url())?;
-            log::warn!("[CodexDesktopProxy] external proxy takeover detected during restore");
-        }
-    }
+    codex_system_proxy::restore(&backup.installed, &backup.previous)?;
 
     // 2. 只恢复仍为本功能写入值的功能键，不覆盖其余 Codex 配置。
     if backup.config_path.exists() {
@@ -500,6 +492,7 @@ async fn serve(
     pac_path: String,
     port: u16,
     installed: SystemProxy,
+    gate: Arc<Mutex<()>>,
     mut stop: oneshot::Receiver<()>,
 ) {
     // PAC 与 CONNECT 共用独立回环监听，不改变已有模型路由端口。
@@ -511,15 +504,13 @@ async fn serve(
         tokio::select! {
             _ = &mut stop => break,
             _ = proxy_check.tick() => {
-                // 外部代理接管后只撤销本功能的 PAC，保留 Clash 等程序的新设置。
-                match codex_system_proxy::clear_external_takeover(&installed) {
-                    Ok(true) => log::warn!(
-                        "[CodexDesktopProxy] external system proxy takeover detected; removed owned PAC"
-                    ),
-                    Ok(false) => {}
-                    Err(error) => log::warn!(
-                        "[CodexDesktopProxy] system proxy ownership check failed: {error}"
-                    ),
+                // 启停恢复持锁期间跳过检查，避免清理后又发布即将停止的 PAC。
+                let Ok(_gate) = gate.try_lock() else {
+                    continue;
+                };
+                // 保留外部代理；其关闭后自动恢复当前 PAC，并修复 WinHTTP 残留旧地址。
+                if let Err(error) = codex_system_proxy::reconcile(&installed) {
+                    log::warn!("[CodexDesktopProxy] system proxy reconciliation failed: {error}");
                 }
             }
             Some(_) = connections.join_next() => {},
