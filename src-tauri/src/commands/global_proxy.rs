@@ -7,7 +7,14 @@ use crate::proxy::http_client;
 use crate::store::AppState;
 use serde::Serialize;
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+/// Inspect the selected outbound route without persisting or changing it.
+#[tauri::command]
+pub async fn diagnose_ip(url: String) -> Result<crate::services::ip_diagnostics::IpReport, String> {
+    crate::services::ip_diagnostics::diagnose(&url).await
+}
 
 /// 获取全局代理 URL
 ///
@@ -136,7 +143,12 @@ pub async fn set_global_proxy_url(
 
     // 2. 验证成功后保存到数据库
     let stored = url_opt.map(str::to_owned);
+    // 保存和应用必须按相同顺序完成；外层 Codex 桌面门闩与这里的互斥锁共同防交错。
+    static PROXY_UPDATE: Mutex<()> = Mutex::new(());
     let (previous, previous_enabled, effective_url) = run_db_task(&state, move |state| {
+        let _update = PROXY_UPDATE
+            .lock()
+            .map_err(|_| "Failed to lock global proxy update".to_string())?;
         // 留存旧值，仅在运行态更新失败时恢复数据库，避免新配置与客户端不一致。
         let previous = state
             .db
@@ -161,7 +173,7 @@ pub async fn set_global_proxy_url(
             .db
             .set_global_proxy_url(stored.as_deref())
             .map_err(|error| error.to_string())?;
-        Ok((previous, previous_enabled, effective_url))
+        Ok::<_, String>((previous, previous_enabled, effective_url))
     })
     .await?;
 

@@ -6,9 +6,17 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/components/settings/GlobalProxyLatencyChart", () => ({
+  GlobalProxyLatencyChart: () => null,
+}));
+
 const mutateAsyncMock = vi.fn();
 const testMutateAsyncMock = vi.fn();
 const scanMutateAsyncMock = vi.fn();
+const enabledMutateAsyncMock = vi.fn();
+const desktopEnabledMutateAsyncMock = vi.fn();
+const browserRepairMutateAsyncMock = vi.fn();
+const domainsMutateAsyncMock = vi.fn();
 
 vi.mock("@/hooks/useGlobalProxy", () => ({
   useGlobalProxyUrl: () => ({
@@ -17,6 +25,51 @@ vi.mock("@/hooks/useGlobalProxy", () => ({
   }),
   useSetGlobalProxyUrl: () => ({
     mutateAsync: mutateAsyncMock,
+    isPending: false,
+  }),
+  useGlobalProxyEnabled: () => ({ data: true, isLoading: false }),
+  useSetGlobalProxyEnabled: () => ({
+    mutateAsync: enabledMutateAsyncMock,
+    isPending: false,
+  }),
+  useUpstreamProxyStatus: () => ({
+    data: {
+      enabled: true,
+      proxyUrl: "http://127.0.0.1:7890",
+      stats: {
+        successful: 0,
+        networkFailures: 0,
+        httpErrors: 0,
+        tunnelSuccessful: 0,
+        tunnelFailures: 0,
+      },
+    },
+  }),
+  useCodexDesktopProxyStatus: () => ({
+    data: {
+      supported: true,
+      browserPolicyConflicts: [],
+      enabled: false,
+      running: false,
+      systemProxyApplied: false,
+      backendConfigApplied: false,
+      websocketForwardingApplied: false,
+      error: null,
+    },
+  }),
+  useSetCodexDesktopProxyEnabled: () => ({
+    mutateAsync: desktopEnabledMutateAsyncMock,
+    isPending: false,
+  }),
+  useRepairBrowserProxyPolicy: () => ({
+    mutateAsync: browserRepairMutateAsyncMock,
+    isPending: false,
+  }),
+  useCodexDesktopProxyDomains: () => ({
+    data: { domains: [], defaults: [] },
+  }),
+  useSetCodexDesktopProxyDomains: () => ({
+    mutateAsync: domainsMutateAsyncMock,
     isPending: false,
   }),
   useTestProxy: () => ({
@@ -34,6 +87,10 @@ describe("GlobalProxySettings", () => {
     mutateAsyncMock.mockReset();
     testMutateAsyncMock.mockReset();
     scanMutateAsyncMock.mockReset();
+    enabledMutateAsyncMock.mockReset();
+    desktopEnabledMutateAsyncMock.mockReset();
+    browserRepairMutateAsyncMock.mockReset();
+    domainsMutateAsyncMock.mockReset();
   });
 
   it("renders proxy URL input with saved value", async () => {
@@ -55,7 +112,10 @@ describe("GlobalProxySettings", () => {
 
     fireEvent.change(urlInput, { target: { value: "http://localhost:8080" } });
 
-    const saveButton = screen.getByRole("button", { name: "common.save" });
+    // 域名列表也有保存按钮；这里点击上方代理地址的保存按钮。
+    const saveButton = screen.getAllByRole("button", {
+      name: "common.save",
+    })[0];
     fireEvent.click(saveButton);
 
     await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalled());

@@ -1,8 +1,7 @@
 //! 实际出站请求统计；仅保留计数，不保存地址、请求内容或认证信息。
 
-use once_cell::sync::Lazy;
 use serde::Serialize;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 /// 当前配置周期的 HTTP 响应头结果与桌面隧道连接结果。
 #[derive(Debug, Clone, Default, Serialize)]
@@ -15,8 +14,8 @@ pub struct OutboundStats {
     pub tunnel_failures: u64,
 }
 
-static CURRENT: Lazy<RwLock<Arc<Mutex<OutboundStats>>>> =
-    Lazy::new(|| RwLock::new(Arc::new(Mutex::new(OutboundStats::default()))));
+static CURRENT: LazyLock<RwLock<Arc<Mutex<OutboundStats>>>> =
+    LazyLock::new(|| RwLock::new(Arc::new(Mutex::new(OutboundStats::default()))));
 
 /// 配置应用成功后开启新统计周期，旧请求继续写入旧周期。
 pub fn reset() {
