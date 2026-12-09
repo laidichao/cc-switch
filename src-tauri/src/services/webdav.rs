@@ -4,7 +4,9 @@
 //! The sync protocol logic lives in [`super::webdav_sync`].
 
 use crate::proxy::outbound_stats::TrackedSend;
+use bytes::Bytes;
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
+use std::error::Error;
 use std::time::Duration;
 
 use crate::error::AppError;
@@ -144,8 +146,7 @@ pub async fn test_connection(base_url: &str, auth: &WebDavAuth) -> Result<(), Ap
             .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS)),
         auth,
     )
-    // 记录实际出站请求的响应头结果，区分网络失败与 HTTP 错误。
-    .send_tracked()
+    .send()
     .await
     .map_err(|e| {
         webdav_transport_error(
@@ -192,8 +193,7 @@ pub async fn ensure_remote_directories(
                 .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS)),
             auth,
         )
-        // 记录实际出站请求的响应头结果，区分网络失败与 HTTP 错误。
-        .send_tracked()
+        .send()
         .await
         .map_err(|e| {
             webdav_transport_error(
@@ -240,24 +240,55 @@ pub async fn put_bytes(
     bytes: Vec<u8>,
     content_type: &str,
 ) -> Result<(), AppError> {
-    let client = http_client::get();
-    let resp = apply_auth(
-        client
-            .put(url)
-            .header("Content-Type", content_type)
-            .timeout(transfer_timeout(bytes.len() as u64))
-            .body(bytes),
-        auth,
-    )
-    // 记录实际出站请求的响应头结果，区分网络失败与 HTTP 错误。
-    .send_tracked()
-    .await
-    .map_err(|e| webdav_transport_error("webdav.put_failed", "PUT 请求", "PUT request", url, e))?;
+    put_bytes_with_client(&http_client::get(), url, auth, bytes, content_type).await
+}
+
+async fn put_bytes_with_client(
+    client: &reqwest::Client,
+    url: &str,
+    auth: &WebDavAuth,
+    bytes: Vec<u8>,
+    content_type: &str,
+) -> Result<(), AppError> {
+    let timeout = transfer_timeout(bytes.len() as u64);
+    let bytes = Bytes::from(bytes);
+    let request = || {
+        apply_auth(
+            client
+                .put(url)
+                .header("Content-Type", content_type)
+                .timeout(timeout)
+                .body(bytes.clone()),
+            auth,
+        )
+    };
+    let mut result = request().send_tracked().await;
+    // PUT replaces the same resource. Its immutable body can be replayed once after a dropped response.
+    if result.as_ref().is_err_and(is_incomplete_http_response) {
+        result = request().send_tracked().await;
+    }
+    let resp = result.map_err(|e| {
+        webdav_transport_error("webdav.put_failed", "PUT 请求", "PUT request", url, e)
+    })?;
 
     if resp.status().is_success() {
         return Ok(());
     }
     Err(webdav_status_error("PUT", resp.status(), url))
+}
+
+fn is_incomplete_http_response(error: &reqwest::Error) -> bool {
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if cause
+            .downcast_ref::<hyper::Error>()
+            .is_some_and(hyper::Error::is_incomplete_message)
+        {
+            return true;
+        }
+        source = cause.source();
+    }
+    false
 }
 
 /// GET bytes from a remote WebDAV URL. Returns `None` on 404.
@@ -273,7 +304,7 @@ pub async fn get_bytes(
         client.get(url).timeout(transfer_timeout(max_bytes as u64)),
         auth,
     );
-    let resp = tokio::time::timeout(TRANSFER_IDLE_TIMEOUT, request.send_tracked())
+    let resp = tokio::time::timeout(TRANSFER_IDLE_TIMEOUT, request.send())
         .await
         .map_err(|_| webdav_stalled_error("webdav.get_failed", "GET 请求", "GET request", url))?
         .map_err(|e| {
@@ -331,8 +362,7 @@ pub async fn head_etag(url: &str, auth: &WebDavAuth) -> Result<Option<String>, A
             .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS)),
         auth,
     )
-    // 记录实际出站请求的响应头结果，区分网络失败与 HTTP 错误。
-    .send_tracked()
+    .send()
     .await
     .map_err(|e| {
         webdav_transport_error("webdav.head_failed", "HEAD 请求", "HEAD request", url, e)
@@ -366,8 +396,7 @@ async fn propfind_exists(
             .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS)),
         auth,
     )
-    // 记录实际出站请求的响应头结果，区分网络失败与 HTTP 错误。
-    .send_tracked()
+    .send()
     .await;
     match resp {
         Ok(r) => Ok(r.status().is_success() || r.status() == StatusCode::MULTI_STATUS),
@@ -472,6 +501,50 @@ fn ensure_content_length_within_limit(
 mod tests {
     use super::*;
     use reqwest::header::{HeaderMap, HeaderValue, CONTENT_LENGTH};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn put_retries_once_after_an_incomplete_http_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/backup.sql", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for attempt in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                assert_eq!(line, "PUT /backup.sql HTTP/1.1\r\n");
+                loop {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = [0; 4];
+                reader.read_exact(&mut body).await.unwrap();
+                assert_eq!(&body, b"data");
+                if attempt == 1 {
+                    socket
+                        .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                        .await
+                        .unwrap();
+                }
+                socket.shutdown().await.unwrap();
+            }
+        });
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            put_bytes_with_client(&client, &url, &None, b"data".to_vec(), "application/sql")
+                .await
+                .unwrap();
+            server.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn build_remote_url_encodes_path_segments() {
