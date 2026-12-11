@@ -45,8 +45,13 @@ try {
         $expires = [DateTime]::UtcNow.AddSeconds(8).Ticks
         $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" -InsidePackage -ResultPath "{1}" -DeadlineTicks {2}' -f $PSCommandPath, $ResultPath, $expires
         if ($PacUrl) { $arguments += ' -PacUrl "{0}"' -f $PacUrl }
+        # cmdlet 直接启动控制台程序会先闪窗，再执行 Hidden；由无控制台的宿主在创建时隐藏子进程。
+        $launcher = Join-Path (Split-Path -Parent $ResultPath) 'launch.vbs'
+        $hiddenCommand = '"{0}" {1}' -f "$PSHOME\powershell.exe", $arguments
+        $launcherCode = 'WScript.Quit CreateObject("WScript.Shell").Run("{0}", 0, True)' -f $hiddenCommand.Replace('"', '""')
+        Set-Content -LiteralPath $launcher -Value $launcherCode -Encoding Unicode
         Invoke-CommandInDesktopPackage -PackageFamilyName $package.PackageFamilyName -AppId 'App' `
-            -Command "$PSHOME\powershell.exe" -Args $arguments -PreventBreakaway
+            -Command "$env:SystemRoot\System32\wscript.exe" -Args ('//B //Nologo "{0}"' -f $launcher) -PreventBreakaway
         $deadline = [DateTime]::UtcNow.AddSeconds(10)
         while (-not (Test-Path -LiteralPath $ResultPath)) {
             if ([DateTime]::UtcNow -gt $deadline) { throw 'Codex package proxy synchronization timed out' }

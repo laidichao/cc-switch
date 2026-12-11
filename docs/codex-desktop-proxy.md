@@ -131,8 +131,10 @@ once every 30 seconds while the system configuration is unchanged. Status reads
 reuse the latest result instead of launching processes. A mismatch in the
 package prevents the local-ready state from being reported as complete.
 The helper runs under the existing lifecycle lock, has a bounded timeout, and
-cleans up its temporary script and result files. Windows PowerShell and the Appx
-module must be available; synchronization failures are reported instead of
+cleans up its temporary script and result files. A Windows Script Host GUI launcher
+creates the package PowerShell hidden from the outset, avoiding periodic console
+flashes. Windows PowerShell, the Appx module, and Windows Script Host/VBScript
+must be available; synchronization failures are reported instead of
 silently declaring the proxy ready. Applications can retain proxy or feature
 flag caches; an already-open Codex window may still need a user-initiated reload.
 
